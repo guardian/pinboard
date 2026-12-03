@@ -77,8 +77,7 @@ Occasionally you may want to test the GraphQL queries/mutations directly from th
 When debugging, you might need to connect to the CODE or PROD database – you can do this by running the database-setup package.json script. That script starts an EC2 instance to use as a jump host: an SSH tunnel will be opened to the database via that instance. (It used to be possible to run the script by running `yarn database-setup`, but that doesn’t seem to work anymore, so this example uses npx and inlines the definition of that script.)
 
 ```sh
-> npx ts-node-dev shared/database/local/runDatabaseSetup.ts
-[INFO] 16:58:30 ts-node-dev ver. 2.0.0 (using ts-node ver. 10.9.2, typescript ver. 5.8.2)
+> npx tsx shared/database/local/runDatabaseSetup.ts
 ✔ Stage? › CODE
 DB Proxy Hostname: pinboard-database-proxy-code.proxy-cg86nsstvc9z.eu-west-1.rds.amazonaws.com
 Requesting a database 'jump host' (by ensuring desired count of the ASG is 1)

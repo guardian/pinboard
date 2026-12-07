@@ -48,7 +48,7 @@
     "html-webpack-plugin": "^5.5.0",
     "jest-environment-node": "^26.6.2",
     "webpack": "^5.105.4",
-    "webpack-bundle-analyzer": "^4.5.0",
+    "webpack-bundle-analyzer": "5.4.3",
     "webpack-cli": "^5.1.4",
     "webpack-dev-server": "6.1.0",
     "webpack-merge": "^5.8.0"

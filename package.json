@@ -63,8 +63,6 @@
     "wsrun": "^5.2.4"
   },
   "resolutions": {
-    "cdk@1.0.0/cross-spawn": "^7.0.5",
-    "client@1.0.0/cross-spawn": "^7.0.5",
     "tar": "8.0.2"
   },
   "lint-staged": {

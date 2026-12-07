@@ -30,7 +30,8 @@
     "preact": "10.15.1",
     "react-draggable": "^4.4.5",
     "react-joyride": "^2.5.3",
-    "react-shadow": "^20.6.0"
+    "react-shadow": "^20.6.0",
+    "uuid": "14.0.3"
   },
   "devDependencies": {
     "@babel/core": "^7.26.0",
@@ -47,9 +48,9 @@
     "html-webpack-plugin": "^5.5.0",
     "jest-environment-node": "^26.6.2",
     "webpack": "^5.105.4",
-    "webpack-bundle-analyzer": "^4.5.0",
+    "webpack-bundle-analyzer": "5.4.3",
     "webpack-cli": "^5.1.4",
-    "webpack-dev-server": "^5.2.7",
+    "webpack-dev-server": "6.1.0",
     "webpack-merge": "^5.8.0"
   }
 }

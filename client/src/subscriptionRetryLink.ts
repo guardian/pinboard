@@ -1,13 +1,32 @@
-import { ApolloLink, Observable, Operation, FetchResult } from "@apollo/client";
+import {
+  ApolloLink,
+  Observable,
+  Operation,
+  FetchResult,
+  ObservableSubscription,
+} from "@apollo/client";
 
 /**
  * Apollo Link that adds exponential backoff retry behavior to subscriptions.
  * When a subscription errors, it automatically retries with exponential backoff.
  */
 export class SubscriptionRetryLink extends ApolloLink {
-  private static readonly MAX_RETRIES = 5;
-  private static readonly INITIAL_DELAY_MS = 300;
-  private static readonly MAX_DELAY_MS = 10000;
+  // Delays: 0.3s, 0.6s, 1.2s, 2.4s, 4.8s, 9.6s, then capped at 10s (~39s total)
+  static readonly MAX_RETRIES = 8;
+  static readonly INITIAL_DELAY_MS = 300;
+  static readonly MAX_DELAY_MS = 10000;
+  static readonly JITTER_RATIO = 0.1;
+
+  static delayFor(retryCount: number): number {
+    const cappedDelay = Math.min(
+      SubscriptionRetryLink.INITIAL_DELAY_MS * Math.pow(2, retryCount),
+      SubscriptionRetryLink.MAX_DELAY_MS
+    );
+    return (
+      cappedDelay +
+      Math.random() * SubscriptionRetryLink.JITTER_RATIO * cappedDelay
+    );
+  }
 
   request(
     operation: Operation,
@@ -16,61 +35,54 @@ export class SubscriptionRetryLink extends ApolloLink {
     return new Observable((observer) => {
       let retryCount = 0;
       let isUnsubscribed = false;
+      // Shared across retries so teardown always reaches the latest attempt
+      let currentSubscription: ObservableSubscription | undefined;
+      let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
       const makeRequest = () => {
+        retryTimer = undefined;
         if (isUnsubscribed) return;
 
-        const subscription = forward(operation).subscribe({
+        currentSubscription = forward(operation).subscribe({
           next: (value) => {
-            if (!isUnsubscribed) {
-              retryCount = 0;
-              observer.next(value);
-            }
+            if (isUnsubscribed) return;
+            retryCount = 0;
+            observer.next(value);
           },
           error: (error) => {
             if (isUnsubscribed) return;
 
-            if (retryCount < SubscriptionRetryLink.MAX_RETRIES) {
-              const baseDelay = SubscriptionRetryLink.INITIAL_DELAY_MS;
-              const exponentialDelay = baseDelay * Math.pow(2, retryCount);
-              const jitter =
-                Math.random() * 0.1 * Math.min(exponentialDelay, SubscriptionRetryLink.MAX_DELAY_MS);
-              const finalDelay = Math.min(exponentialDelay, SubscriptionRetryLink.MAX_DELAY_MS) + jitter;
-
-              console.warn(
-                `[Pinboard Subscription] ${operation.operationName} error on attempt ${retryCount + 1}/${SubscriptionRetryLink.MAX_RETRIES}, ` +
-                `retrying in ${Math.round(finalDelay)}ms:`,
-                error
-              );
-
-              retryCount++;
-              setTimeout(() => {
-                if (!isUnsubscribed) {
-                  makeRequest();
-                }
-              }, finalDelay);
-            } else {
+            if (retryCount >= SubscriptionRetryLink.MAX_RETRIES) {
               console.error(
                 `[Pinboard Subscription] ${operation.operationName} failed after ${SubscriptionRetryLink.MAX_RETRIES} retries:`,
                 error
               );
               observer.error(error);
+              return;
             }
+
+            const delay = SubscriptionRetryLink.delayFor(retryCount);
+            retryCount++;
+            console.warn(
+              `[Pinboard Subscription] ${operation.operationName} error, retry ${retryCount}/${SubscriptionRetryLink.MAX_RETRIES} ` +
+                `in ${Math.round(delay)}ms:`,
+              error
+            );
+            retryTimer = setTimeout(makeRequest, delay);
           },
           complete: () => {
-            if (!isUnsubscribed) {
-              observer.complete();
-            }
+            if (!isUnsubscribed) observer.complete();
           },
         });
-
-        return () => {
-          isUnsubscribed = true;
-          subscription.unsubscribe();
-        };
       };
 
-      return makeRequest();
+      makeRequest();
+
+      return () => {
+        isUnsubscribed = true;
+        if (retryTimer !== undefined) clearTimeout(retryTimer);
+        currentSubscription?.unsubscribe();
+      };
     });
   }
 }

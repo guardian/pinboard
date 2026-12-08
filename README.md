@@ -71,6 +71,7 @@ Occasionally you may want to test the GraphQL queries/mutations directly from th
 ## Maintenance Tasks
 
 - [managing the email groups in the messaging UI](./users-refresher-lambda/README.md#managing-email-groups)
+- [updating the grid API key](./grid-bridge-lambda/README.md#updating-the-api-key)
 
 ## Connecting to the Database
 

@@ -2,7 +2,6 @@ import {
   ApolloLink,
   Observable,
   FetchResult,
-  Operation,
   execute,
   gql,
 } from "@apollo/client";
@@ -11,6 +10,12 @@ import { SubscriptionRetryLink } from "../src/subscriptionRetryLink";
 const query = gql`
   subscription OnTest {
     onTest
+  }
+`;
+
+const mutation = gql`
+  mutation DoTest {
+    doTest
   }
 `;
 
@@ -23,10 +28,10 @@ type ZenObserver = {
   error: (error: unknown) => void;
 };
 
-function setup() {
+function setup(document = query) {
   const attempts: Attempt[] = [];
   const terminal = new ApolloLink(
-    (_operation: Operation) =>
+    () =>
       new Observable<FetchResult>((observer) => {
         const unsubscribe = jest.fn();
         attempts.push({ observer, unsubscribe });
@@ -36,7 +41,10 @@ function setup() {
   const link = ApolloLink.from([new SubscriptionRetryLink(), terminal]);
   const next = jest.fn();
   const error = jest.fn();
-  const subscription = execute(link, { query }).subscribe({ next, error });
+  const subscription = execute(link, { query: document }).subscribe({
+    next,
+    error,
+  });
   return { attempts, next, error, subscription };
 }
 
@@ -44,8 +52,8 @@ describe("SubscriptionRetryLink", () => {
   beforeEach(() => {
     jest.useFakeTimers();
     jest.spyOn(Math, "random").mockReturnValue(0);
-    jest.spyOn(console, "warn").mockImplementation(() => {});
-    jest.spyOn(console, "error").mockImplementation(() => {});
+    jest.spyOn(console, "warn").mockImplementation(() => undefined);
+    jest.spyOn(console, "error").mockImplementation(() => undefined);
   });
 
   afterEach(() => {
@@ -82,6 +90,16 @@ describe("SubscriptionRetryLink", () => {
 
     expect(delays[0]).toBe(SubscriptionRetryLink.INITIAL_DELAY_MS);
     expect(Math.max(...delays)).toBe(SubscriptionRetryLink.MAX_DELAY_MS);
+  });
+
+  it("does not retry failed mutations", () => {
+    const { attempts, error } = setup(mutation);
+
+    attempts[0].observer.error(new Error("network"));
+    jest.runAllTimers();
+
+    expect(attempts).toHaveLength(1);
+    expect(error).toHaveBeenCalledTimes(1);
   });
 
   it("errors to the consumer once retries are exhausted", () => {

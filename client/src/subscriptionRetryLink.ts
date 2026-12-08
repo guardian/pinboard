@@ -5,10 +5,20 @@ import {
   FetchResult,
   ObservableSubscription,
 } from "@apollo/client";
+import { getMainDefinition } from "@apollo/client/utilities";
+
+const isSubscription = (operation: Operation) => {
+  const definition = getMainDefinition(operation.query);
+  return (
+    definition.kind === "OperationDefinition" &&
+    definition.operation === "subscription"
+  );
+};
 
 /**
  * Apollo Link that adds exponential backoff retry behavior to subscriptions.
  * When a subscription errors, it automatically retries with exponential backoff.
+ * Queries and mutations are forwarded untouched.
  */
 export class SubscriptionRetryLink extends ApolloLink {
   // Delays: 0.3s, 0.6s, 1.2s, 2.4s, 4.8s, 9.6s, then capped at 10s (~39s total)
@@ -32,6 +42,9 @@ export class SubscriptionRetryLink extends ApolloLink {
     operation: Operation,
     forward: (operation: Operation) => Observable<FetchResult>
   ): Observable<FetchResult> {
+    // Queries/mutations pass straight through: mutations aren't safe to replay
+    if (!isSubscription(operation)) return forward(operation);
+
     return new Observable((observer) => {
       let retryCount = 0;
       let isUnsubscribed = false;

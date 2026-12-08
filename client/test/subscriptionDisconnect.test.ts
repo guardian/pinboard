@@ -4,6 +4,7 @@ import { ApolloClient } from "@apollo/client";
 import { AppSyncRealTimeSubscriptionHandshakeLink } from "aws-appsync-subscription-link/lib/realtime-subscription-handshake-link";
 import { gqlOnMutateItem } from "../gql";
 import { mount } from "../src/entry";
+import { SubscriptionRetryLink } from "../src/subscriptionRetryLink";
 
 jest.mock("preact/debug", () => ({}));
 jest.mock("uuid", () => ({ v4: () => "test-subscription-id" }));
@@ -16,7 +17,9 @@ jest.mock("@guardian/user-telemetry-client", () => ({
 jest.mock("@sentry/hub", () => ({ getMainCarrier: jest.fn() }));
 jest.mock("@sentry/react", () => ({
   Hub: class {
-    configureScope() {}
+    configureScope() {
+      return undefined;
+    }
   },
   BrowserClient: class {},
   getHubFromCarrier: () => ({ getClient: () => ({}) }),
@@ -29,14 +32,56 @@ async function flushPromises() {
   }
 }
 
+function createSocket(): WebSocket {
+  const socket = Object.create(null);
+  Object.defineProperties(socket, {
+    send: { value: jest.fn(), writable: true },
+    close: { value: jest.fn(), writable: true },
+    readyState: { value: WebSocket.OPEN },
+  });
+  return socket;
+}
+
+function receive(socket: WebSocket, message: Record<string, unknown>) {
+  socket.onmessage?.call(
+    socket,
+    Object.assign(Object.create(null), { data: JSON.stringify(message) })
+  );
+}
+
+async function handshakeAndSendData(socket: WebSocket, id: string) {
+  socket.onopen?.call(socket, Object.create(null));
+  await flushPromises();
+  expect(socket.send).toHaveBeenCalledWith(
+    JSON.stringify({ type: "connection_init" })
+  );
+  receive(socket, {
+    type: "connection_ack",
+    payload: { connectionTimeoutMs: 1000 },
+  });
+  await flushPromises();
+  const start = (
+    socket.send as jest.MockedFunction<typeof socket.send>
+  ).mock.calls
+    .map(([data]) => JSON.parse(String(data)))
+    .find((message) => message.type === "start");
+  expect(start).toBeDefined();
+  receive(socket, { type: "start_ack", id: start.id });
+  receive(socket, {
+    type: "data",
+    id: start.id,
+    payload: { data: { onMutateItem: { id } } },
+  });
+}
+
 describe("Pinboard AppSync subscription disconnects", () => {
-  let socket: WebSocket;
+  let sockets: WebSocket[];
   let createWebSocket: jest.SpyInstance;
 
   beforeEach(() => {
     jest.clearAllMocks();
     jest.useFakeTimers();
-    jest.spyOn(console, "error").mockImplementation(() => {});
+    jest.spyOn(console, "error").mockImplementation(() => undefined);
     Object.defineProperty(globalThis, "window", {
       configurable: true,
       value: { location: { hostname: "localhost" } },
@@ -54,15 +99,16 @@ describe("Pinboard AppSync subscription disconnects", () => {
       configurable: true,
       value: jest.fn(),
     });
-    socket = Object.create(null);
-    Object.defineProperties(socket, {
-      send: { value: jest.fn(), writable: true },
-      close: { value: jest.fn(), writable: true },
-      readyState: { value: WebSocket.OPEN },
-    });
+    jest.spyOn(console, "warn").mockImplementation(() => undefined);
+    jest.spyOn(Math, "random").mockReturnValue(0);
+    sockets = [];
     createWebSocket = jest
       .spyOn(AppSyncRealTimeSubscriptionHandshakeLink, "createWebSocket")
-      .mockReturnValue(socket);
+      .mockImplementation(() => {
+        const socket = createSocket();
+        sockets.push(socket);
+        return socket;
+      });
   });
 
   afterEach(() => {
@@ -84,78 +130,70 @@ describe("Pinboard AppSync subscription disconnects", () => {
         stage: "CODE",
         sentryDSN: "https://key@example.com/1",
         appSyncConfig: {
-          graphqlEndpoint: "https://example.appsync-api.eu-west-1.amazonaws.com/graphql",
+          graphqlEndpoint:
+            "https://example.appsync-api.eu-west-1.amazonaws.com/graphql",
           authToken: "test-token",
         },
       });
 
-      const rendered = (render as jest.MockedFunction<typeof render>).mock.calls[0][0];
-      if (!React.isValidElement<{
-        children: React.ReactElement<{
+      const rendered = (render as jest.MockedFunction<typeof render>).mock
+        .calls[0][0];
+      if (
+        !React.isValidElement<{
           children: React.ReactElement<{
-            apolloClient: ApolloClient<Record<string, unknown>>;
+            children: React.ReactElement<{
+              apolloClient: ApolloClient<Record<string, unknown>>;
+            }>;
           }>;
-        }>;
-      }>(rendered)) throw new Error("Missing Pinboard tree");
+        }>(rendered)
+      )
+        throw new Error("Missing Pinboard tree");
       const cacheProvider = rendered.props.children;
       const app = cacheProvider.props.children;
-      const client: ApolloClient<Record<string, unknown>> = app.props.apolloClient;
+      const client: ApolloClient<Record<string, unknown>> =
+        app.props.apolloClient;
       const next = jest.fn();
       const error = jest.fn();
-      const subscription = client.subscribe({ query: gqlOnMutateItem }).subscribe({
-        next,
-        error,
-      });
+      const subscription = client
+        .subscribe({ query: gqlOnMutateItem })
+        .subscribe({
+          next,
+          error,
+        });
 
       await flushPromises();
       expect(createWebSocket).toHaveBeenCalledTimes(1);
-      socket.onopen?.call(socket, Object.create(null));
-      await flushPromises();
-      expect(socket.send).toHaveBeenCalledWith(JSON.stringify({ type: "connection_init" }));
-      socket.onmessage?.call(
-        socket,
-        Object.assign(Object.create(null), {
-          data: JSON.stringify({ type: "connection_ack", payload: { connectionTimeoutMs: 1000 } }),
+      const [firstSocket] = sockets;
+      await handshakeAndSendData(firstSocket, "1");
+      expect(next).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { onMutateItem: { id: "1" } },
         })
       );
-      await flushPromises();
-      const start = (socket.send as jest.MockedFunction<typeof socket.send>).mock.calls
-        .map(([data]) => JSON.parse(String(data)))
-        .find((message) => message.type === "start");
-      expect(start).toBeDefined();
-      socket.onmessage?.call(socket, Object.assign(Object.create(null), {
-        data: JSON.stringify({ type: "start_ack", id: start.id }),
-      }));
-      socket.onmessage?.call(socket, Object.assign(Object.create(null), {
-        data: JSON.stringify({ type: "data", id: start.id, payload: { data: { onMutateItem: { id: "1" } } } }),
-      }));
-      expect(next).toHaveBeenCalledWith(expect.objectContaining({
-        data: { onMutateItem: { id: "1" } },
-      }));
 
       if (disconnect === "close") {
-        socket.onclose?.call(socket, Object.assign(Object.create(null), { reason: "" }));
+        firstSocket.onclose?.call(
+          firstSocket,
+          Object.assign(Object.create(null), { reason: "" })
+        );
       } else {
-        socket.onmessage?.call(socket, Object.assign(Object.create(null), {
-          data: JSON.stringify({ type: "ka" }),
-        }));
+        receive(firstSocket, { type: "ka" });
         jest.advanceTimersByTime(1000);
       }
       await flushPromises();
-      
-      // With SubscriptionRetryLink in place, errors are caught and retry is attempted
-      // We verify this by checking that:
-      // 1. No unhandled error reaches the subscriber (error callback not called)
-      // 2. The retry mechanism is triggered (verified by console.warn output during test)
-      
-      // Run all timers to trigger retry attempt
-      jest.runAllTimers();
+
+      jest.advanceTimersByTime(SubscriptionRetryLink.delayFor(0));
       await flushPromises();
-      
-      // Verify that the subscription is still active and waiting for reconnection
-      // (not terminated with an error)
+      expect(createWebSocket).toHaveBeenCalledTimes(2);
+
+      await handshakeAndSendData(sockets[1], "2");
+      expect(next).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: { onMutateItem: { id: "2" } },
+        })
+      );
       expect(error).not.toHaveBeenCalled();
-      
+
       subscription.unsubscribe();
     }
   );

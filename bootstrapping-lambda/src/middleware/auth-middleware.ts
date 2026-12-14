@@ -34,8 +34,7 @@ export const getAuthMiddleware =
     if (
       await permissionsClient.hasPermission(
         ACCESS_PERMISSION,
-        maybeAuthenticatedEmail,
-        true
+        maybeAuthenticatedEmail
       )
     ) {
       request.userEmail = maybeAuthenticatedEmail;

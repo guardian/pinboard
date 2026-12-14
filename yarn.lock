@@ -3442,13 +3442,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@guardian/permissions-client@npm:0.0.0-canary-20261214105606":
-  version: 0.0.0-canary-20261214105606
-  resolution: "@guardian/permissions-client@npm:0.0.0-canary-20261214105606"
+"@guardian/permissions-client@npm:0.0.5":
+  version: 0.0.5
+  resolution: "@guardian/permissions-client@npm:0.0.5"
   peerDependencies:
     "@aws-sdk/client-s3": ^3.1090.0
     "@aws-sdk/credential-providers": ^3.1090.0
-  checksum: 10c0/0dfd37f520edf844c37224824530d0f2128062b22e759eda46ab44ea6eb686f33b77b1cc976ec38a9a04777bb601a72ab9a8245ea9e87c841bb2b0413f1ba9ca
+  checksum: 10c0/e293c94903328ea1e9af0eb066877f8fb201c20fb8fe6c920212dbe25e542ea5782bfccfd15ad5e28a72cc8eb4dba28f0adee412dcd7652307ab1d70c9607268
   languageName: node
   linkType: hard
 
@@ -14057,7 +14057,7 @@ __metadata:
     "@aws-sdk/lib-dynamodb": "npm:^3.1061.0"
     "@aws-sdk/rds-signer": "npm:^3.1061.0"
     "@aws-sdk/util-dynamodb": "npm:^3.996.2"
-    "@guardian/permissions-client": "npm:0.0.0-canary-20261214105606"
+    "@guardian/permissions-client": "npm:0.0.5"
   languageName: unknown
   linkType: soft
 

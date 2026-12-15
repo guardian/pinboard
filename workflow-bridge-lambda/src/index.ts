@@ -1,6 +1,7 @@
 import fetch from "node-fetch";
 import { getEnvironmentVariableOrThrow } from "../../shared/environmentVariables";
 import { MAX_PINBOARDS_TO_DISPLAY } from "../../shared/constants";
+import { getSecretValue } from "../../shared/awsIntegration";
 import type { PinboardData } from "../../shared/graphql/extraTypes";
 
 const WORKFLOW_DATASTORE_API_URL = `http://${getEnvironmentVariableOrThrow(
@@ -41,6 +42,15 @@ exports.handler = async (event: { arguments?: Arguments }) => {
         .map(getPinboardById("stubs"))
     );
   }
+
+  try {
+    const hmacSecret = await getSecretValue("workflow/datastore/hmacSecret");
+    void hmacSecret;
+    console.log("got the HMAC secret, but will not log it!");
+  } catch (err) {
+    console.warn("failed to get HMAC secret", err);
+  }
+
   if (event.arguments?.paths !== undefined) {
     return await getPinboardsByPaths(event.arguments?.paths);
   }

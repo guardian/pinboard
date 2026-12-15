@@ -152,6 +152,14 @@ export class PinBoardStack extends GuStack {
       "workflow-dist"
     );
 
+    const readDatastoreSecretsPolicyStatement = new iam.PolicyStatement({
+      actions: ["secretsmanager:GetSecretValue"],
+      effect: iam.Effect.ALLOW,
+      resources: [
+        `arn:aws:secretsmanager:${region}:${account}:secret:/${this.stage}/workflow/datastore/hmacSecret-??????`,
+      ],
+    });
+
     const readPinboardParamStorePolicyStatement = new iam.PolicyStatement({
       actions: ["ssm:GetParameter"],
       effect: iam.Effect.ALLOW,
@@ -230,6 +238,7 @@ export class PinBoardStack extends GuStack {
             )
           ),
         ],
+        initialPolicy: [readDatastoreSecretsPolicyStatement],
       }
     );
 

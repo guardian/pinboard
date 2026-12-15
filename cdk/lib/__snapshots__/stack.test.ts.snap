@@ -5293,6 +5293,7 @@ $util.toJson($ctx.result)",
     },
     "pinboardworkflowbridgelambda30D4AA22": Object {
       "DependsOn": Array [
+        "pinboardworkflowbridgelambdaroleDefaultPolicy1C1187F1",
         "pinboardworkflowbridgelambdarole04BA8EEA",
       ],
       "Properties": Object {
@@ -5428,6 +5429,42 @@ $util.toJson($ctx.result)",
         ],
       },
       "Type": "AWS::IAM::Role",
+    },
+    "pinboardworkflowbridgelambdaroleDefaultPolicy1C1187F1": Object {
+      "Properties": Object {
+        "PolicyDocument": Object {
+          "Statement": Array [
+            Object {
+              "Action": "secretsmanager:GetSecretValue",
+              "Effect": "Allow",
+              "Resource": Object {
+                "Fn::Join": Array [
+                  "",
+                  Array [
+                    "arn:aws:secretsmanager:",
+                    Object {
+                      "Ref": "AWS::Region",
+                    },
+                    ":",
+                    Object {
+                      "Ref": "AWS::AccountId",
+                    },
+                    ":secret:/TEST/workflow/datastore/hmacSecret-??????",
+                  ],
+                ],
+              },
+            },
+          ],
+          "Version": "2012-10-17",
+        },
+        "PolicyName": "pinboardworkflowbridgelambdaroleDefaultPolicy1C1187F1",
+        "Roles": Array [
+          Object {
+            "Ref": "pinboardworkflowbridgelambdarole04BA8EEA",
+          },
+        ],
+      },
+      "Type": "AWS::IAM::Policy",
     },
     "workflowTESTpinboardA2C40456": Object {
       "DependsOn": Array [

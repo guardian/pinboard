@@ -75,36 +75,22 @@ describe("SubscriptionRetryLink", () => {
     jest.restoreAllMocks();
   });
 
-  it("unsubscribes the retried attempt when the consumer unsubscribes", () => {
-    const { attempts, subscription } = setup();
+  it("cleans up active and pending retries when the consumer unsubscribes", () => {
+    const activeRetry = setup();
 
-    attempts[0].observer.error(new Error("disconnected"));
+    activeRetry.attempts[0].observer.error(new Error("disconnected"));
     jest.advanceTimersByTime(300);
-    expect(attempts).toHaveLength(2);
+    expect(activeRetry.attempts).toHaveLength(2);
 
-    subscription.unsubscribe();
-    expect(attempts[1].unsubscribe).toHaveBeenCalled();
-  });
+    activeRetry.subscription.unsubscribe();
+    expect(activeRetry.attempts[1].unsubscribe).toHaveBeenCalled();
 
-  it("cancels a pending retry when the consumer unsubscribes", () => {
-    const { attempts, subscription } = setup();
-
-    attempts[0].observer.error(new Error("disconnected"));
-    subscription.unsubscribe();
+    const pendingRetry = setup();
+    pendingRetry.attempts[0].observer.error(new Error("disconnected"));
+    pendingRetry.subscription.unsubscribe();
     jest.runAllTimers();
 
-    expect(attempts).toHaveLength(1);
-  });
-
-  it("does not complete the outer subscription when an attempt errors", () => {
-    const { attempts, complete } = setup();
-
-    attempts[0].observer.error(new Error("disconnected"));
-    attempts[0].observer.complete();
-
-    expect(complete).not.toHaveBeenCalled();
-    jest.advanceTimersByTime(SubscriptionRetryLink.INITIAL_DELAY_MS);
-    expect(attempts).toHaveLength(2);
+    expect(pendingRetry.attempts).toHaveLength(1);
   });
 
   it("does not retry authentication failures", () => {
@@ -134,14 +120,17 @@ describe("SubscriptionRetryLink", () => {
   });
 
   it("notifies listeners when retrying a subscription", () => {
-    const { attempts, forwardedContexts, next, subscription } = setup();
+    const { attempts, forwardedContexts, next, complete, subscription } =
+      setup();
     const listener = jest.fn();
     const unsubscribe = addSubscriptionReconnectListener(listener);
 
     attempts[0].observer.error(new Error("disconnected"));
+    attempts[0].observer.complete();
     jest.advanceTimersByTime(SubscriptionRetryLink.INITIAL_DELAY_MS);
 
     expect(listener).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
     expect(forwardedContexts[1].controlMessages).toEqual({
       "@@controlEvents": true,
     });
@@ -156,16 +145,6 @@ describe("SubscriptionRetryLink", () => {
     subscription.unsubscribe();
   });
 
-  it("caps the backoff delay at MAX_DELAY_MS", () => {
-    const delays = Array.from(
-      { length: SubscriptionRetryLink.MAX_RETRIES },
-      (_, i) => SubscriptionRetryLink.delayFor(i)
-    );
-
-    expect(delays[0]).toBe(SubscriptionRetryLink.INITIAL_DELAY_MS);
-    expect(Math.max(...delays)).toBe(SubscriptionRetryLink.MAX_DELAY_MS);
-  });
-
   it("does not retry failed mutations", () => {
     const { attempts, error } = setup(mutation);
 
@@ -178,6 +157,13 @@ describe("SubscriptionRetryLink", () => {
 
   it("errors to the consumer once retries are exhausted", () => {
     const { attempts, error } = setup();
+
+    const delays = Array.from(
+      { length: SubscriptionRetryLink.MAX_RETRIES },
+      (_, i) => SubscriptionRetryLink.delayFor(i)
+    );
+    expect(delays[0]).toBe(SubscriptionRetryLink.INITIAL_DELAY_MS);
+    expect(Math.max(...delays)).toBe(SubscriptionRetryLink.MAX_DELAY_MS);
 
     for (let i = 0; i < SubscriptionRetryLink.MAX_RETRIES; i++) {
       attempts[i].observer.error(new Error("disconnected"));

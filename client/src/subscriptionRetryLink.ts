@@ -7,6 +7,55 @@ import {
 } from "@apollo/client";
 import { getMainDefinition } from "@apollo/client/utilities";
 
+type ReconnectListener = () => void;
+
+const reconnectListeners = new Set<ReconnectListener>();
+
+export const addSubscriptionReconnectListener = (
+  listener: ReconnectListener
+): (() => void) => {
+  reconnectListeners.add(listener);
+  return () => reconnectListeners.delete(listener);
+};
+
+const notifySubscriptionReconnect = () => {
+  reconnectListeners.forEach((listener) => listener());
+};
+
+const isAuthenticationError = (error: unknown): boolean => {
+  if (!error || typeof error !== "object") return false;
+  const errorRecord = error as {
+    status?: number;
+    statusCode?: number;
+    message?: string;
+    errors?: Array<{
+      errorType?: string;
+      message?: string;
+      extensions?: { code?: string };
+    }>;
+    graphQLErrors?: Array<{
+      errorType?: string;
+      message?: string;
+      extensions?: { code?: string };
+    }>;
+  };
+  const errors = [
+    ...(errorRecord.errors || []),
+    ...(errorRecord.graphQLErrors || []),
+  ];
+  return (
+    [401, 403].includes(errorRecord.statusCode || errorRecord.status || 0) ||
+    [errorRecord.message, ...errors.map(({ message }) => message)].some(
+      (message) => message?.includes("UnauthorizedException")
+    ) ||
+    errors.some(
+      ({ errorType, extensions }) =>
+        errorType === "UnauthorizedException" ||
+        extensions?.code === "UNAUTHENTICATED"
+    )
+  );
+};
+
 const isSubscription = (operation: Operation) => {
   const definition = getMainDefinition(operation.query);
   return (
@@ -25,6 +74,7 @@ export class SubscriptionRetryLink extends ApolloLink {
   static readonly MAX_RETRIES = 8;
   static readonly INITIAL_DELAY_MS = 300;
   static readonly MAX_DELAY_MS = 10000;
+  static readonly STABLE_CONNECTION_MS = 30000;
   static readonly JITTER_RATIO = 0.1;
 
   static delayFor(retryCount: number): number {
@@ -51,10 +101,18 @@ export class SubscriptionRetryLink extends ApolloLink {
       // Shared across retries so teardown always reaches the latest attempt
       let currentSubscription: ObservableSubscription | undefined;
       let retryTimer: ReturnType<typeof setTimeout> | undefined;
+      let stabilityTimer: ReturnType<typeof setTimeout> | undefined;
+      let retryPending = false;
 
       const makeRequest = () => {
         retryTimer = undefined;
         if (isUnsubscribed) return;
+        if (retryCount > 0) notifySubscriptionReconnect();
+        retryPending = false;
+        stabilityTimer = setTimeout(() => {
+          retryCount = 0;
+          stabilityTimer = undefined;
+        }, SubscriptionRetryLink.STABLE_CONNECTION_MS);
 
         currentSubscription = forward(operation).subscribe({
           next: (value) => {
@@ -64,6 +122,13 @@ export class SubscriptionRetryLink extends ApolloLink {
           },
           error: (error) => {
             if (isUnsubscribed) return;
+            if (stabilityTimer !== undefined) clearTimeout(stabilityTimer);
+            stabilityTimer = undefined;
+
+            if (isAuthenticationError(error)) {
+              observer.error(error);
+              return;
+            }
 
             if (retryCount >= SubscriptionRetryLink.MAX_RETRIES) {
               console.error(
@@ -76,6 +141,7 @@ export class SubscriptionRetryLink extends ApolloLink {
 
             const delay = SubscriptionRetryLink.delayFor(retryCount);
             retryCount++;
+            retryPending = true;
             console.warn(
               `[Pinboard Subscription] ${operation.operationName} error, retry ${retryCount}/${SubscriptionRetryLink.MAX_RETRIES} ` +
                 `in ${Math.round(delay)}ms:`,
@@ -84,7 +150,10 @@ export class SubscriptionRetryLink extends ApolloLink {
             retryTimer = setTimeout(makeRequest, delay);
           },
           complete: () => {
-            if (!isUnsubscribed) observer.complete();
+            if (!isUnsubscribed && !retryPending) {
+              if (stabilityTimer !== undefined) clearTimeout(stabilityTimer);
+              observer.complete();
+            }
           },
         });
       };
@@ -94,6 +163,7 @@ export class SubscriptionRetryLink extends ApolloLink {
       return () => {
         isUnsubscribed = true;
         if (retryTimer !== undefined) clearTimeout(retryTimer);
+        if (stabilityTimer !== undefined) clearTimeout(stabilityTimer);
         currentSubscription?.unsubscribe();
       };
     });

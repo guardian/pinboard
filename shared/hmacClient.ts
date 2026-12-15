@@ -48,13 +48,7 @@ export function createHmacClient(secret: string) {
     return fetch(url, request);
   }
 
-  async function hmacPost({
-    url,
-    data,
-  }: {
-    url: string;
-    data: Json;
-  }) {
+  async function hmacPost({ url, data }: { url: string; data: Json }) {
     return hmacRequest({ url, method: "POST", data });
   }
 

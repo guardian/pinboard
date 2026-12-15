@@ -37,7 +37,7 @@ exports.handler = async (event: { arguments?: Arguments }) => {
   if (event.arguments?.composerId) {
     return await getPinboardById(
       hmacClient,
-      "content",
+      "content"
     )(event.arguments.composerId);
   }
   if (event.arguments?.ids) {
@@ -45,12 +45,12 @@ exports.handler = async (event: { arguments?: Arguments }) => {
     return await Promise.all(
       event.arguments.ids
         .map(parseFloat) // workflow IDs are Longs
-        .map(getPinboardById(hmacClient,"stubs", ))
+        .map(getPinboardById(hmacClient, "stubs"))
     );
   }
 
   if (event.arguments?.paths !== undefined) {
-    return await getPinboardsByPaths(hmacClient,event.arguments?.paths);
+    return await getPinboardsByPaths(hmacClient, event.arguments?.paths);
   }
   if (event.arguments?.searchText !== undefined) {
     return await getAllPinboards(hmacClient, event.arguments?.searchText);

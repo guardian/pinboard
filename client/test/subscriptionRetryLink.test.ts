@@ -34,14 +34,15 @@ type ZenObserver = {
 
 function setup(document = query) {
   const attempts: Attempt[] = [];
-  const terminal = new ApolloLink(
-    () =>
-      new Observable<FetchResult>((observer) => {
-        const unsubscribe = jest.fn();
-        attempts.push({ observer, unsubscribe });
-        return unsubscribe;
-      })
-  );
+  const forwardedContexts: Record<string, unknown>[] = [];
+  const terminal = new ApolloLink((operation) => {
+    forwardedContexts.push(operation.getContext());
+    return new Observable<FetchResult>((observer) => {
+      const unsubscribe = jest.fn();
+      attempts.push({ observer, unsubscribe });
+      return unsubscribe;
+    });
+  });
   const link = ApolloLink.from([new SubscriptionRetryLink(), terminal]);
   const next = jest.fn();
   const error = jest.fn();
@@ -51,7 +52,14 @@ function setup(document = query) {
     error,
     complete,
   });
-  return { attempts, next, error, complete, subscription };
+  return {
+    attempts,
+    forwardedContexts,
+    next,
+    error,
+    complete,
+    subscription,
+  };
 }
 
 describe("SubscriptionRetryLink", () => {
@@ -126,14 +134,23 @@ describe("SubscriptionRetryLink", () => {
   });
 
   it("notifies listeners when retrying a subscription", () => {
-    const { attempts, subscription } = setup();
+    const { attempts, forwardedContexts, next, subscription } = setup();
     const listener = jest.fn();
     const unsubscribe = addSubscriptionReconnectListener(listener);
 
     attempts[0].observer.error(new Error("disconnected"));
     jest.advanceTimersByTime(SubscriptionRetryLink.INITIAL_DELAY_MS);
 
+    expect(listener).not.toHaveBeenCalled();
+    expect(forwardedContexts[1].controlMessages).toEqual({
+      "@@controlEvents": true,
+    });
+    expect(attempts[1].observer.next).toBeDefined();
+    attempts[1].observer.next({
+      extensions: { controlMsgType: "CONNECTED" },
+    });
     expect(listener).toHaveBeenCalledTimes(1);
+    expect(next).not.toHaveBeenCalled();
 
     unsubscribe();
     subscription.unsubscribe();

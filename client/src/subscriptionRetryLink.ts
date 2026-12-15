@@ -9,6 +9,7 @@ import { getMainDefinition } from "@apollo/client/utilities";
 
 type ReconnectListener = () => void;
 
+const APPSYNC_CONTROL_EVENTS_KEY = "@@controlEvents";
 const reconnectListeners = new Set<ReconnectListener>();
 
 export const addSubscriptionReconnectListener = (
@@ -103,11 +104,20 @@ export class SubscriptionRetryLink extends ApolloLink {
       let retryTimer: ReturnType<typeof setTimeout> | undefined;
       let stabilityTimer: ReturnType<typeof setTimeout> | undefined;
       let retryPending = false;
+      let isReconnectAttempt = false;
 
       const makeRequest = () => {
         retryTimer = undefined;
         if (isUnsubscribed) return;
-        if (retryCount > 0) notifySubscriptionReconnect();
+        isReconnectAttempt = retryCount > 0;
+        const context = operation.getContext();
+        operation.setContext({
+          ...context,
+          controlMessages: {
+            ...context.controlMessages,
+            [APPSYNC_CONTROL_EVENTS_KEY]: true,
+          },
+        });
         retryPending = false;
         stabilityTimer = setTimeout(() => {
           retryCount = 0;
@@ -117,6 +127,14 @@ export class SubscriptionRetryLink extends ApolloLink {
         currentSubscription = forward(operation).subscribe({
           next: (value) => {
             if (isUnsubscribed) return;
+            if (value.extensions?.controlMsgType === "CONNECTED") {
+              if (isReconnectAttempt) {
+                isReconnectAttempt = false;
+                retryCount = 0;
+                notifySubscriptionReconnect();
+              }
+              return;
+            }
             retryCount = 0;
             observer.next(value);
           },

@@ -31,7 +31,6 @@ export function createHmacClient(secret: string) {
   }) {
     const date = new Date().toUTCString();
     const token = getToken({ url, date, secret });
-
     const request = {
       headers: {
         "Content-Type": "application/json",
@@ -42,9 +41,6 @@ export function createHmacClient(secret: string) {
       method,
       body: data ? JSON.stringify(data) : undefined,
     };
-
-    console.log({ message: `Making ${method} request to ${url}`, data });
-
     return fetch(url, request);
   }
 

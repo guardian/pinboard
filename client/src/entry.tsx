@@ -28,6 +28,7 @@ import { IPinboardEventTags, TelemetryContext } from "./types/Telemetry";
 import { APP } from "../../shared/constants";
 import { CacheProvider } from "@emotion/react";
 import createCache from "@emotion/cache";
+import { SubscriptionRetryLink } from "./subscriptionRetryLink";
 
 const SENTRY_REROUTED_FLAG = "rerouted";
 
@@ -196,6 +197,7 @@ export function mount({
         new DebounceLink(DEFAULT_APOLLO_DEBOUNCE_DELAY),
         apolloErrorLink,
         apolloSuppressorOnAuthErrorLink,
+        new SubscriptionRetryLink(),
         createAuthLink(apolloUrlInfo),
         createSubscriptionHandshakeLink(
           apolloUrlInfo,

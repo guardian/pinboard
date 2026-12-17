@@ -1,5 +1,6 @@
 import {
   ApolloError,
+  useApolloClient,
   useLazyQuery,
   useMutation,
   useQuery,
@@ -10,6 +11,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from "react";
 import {
@@ -47,6 +49,7 @@ import { UserLookup } from "./types/UserLookup";
 import { demoPinboardData } from "./tour/tourConstants";
 import { readAndThenSilentlyDropQueryParamFromURL } from "./util";
 import { FeatureFlags } from "./featureFlags";
+import { addSubscriptionReconnectListener } from "./subscriptionRetryLink";
 
 const LOCAL_STORAGE_KEY_EXPLICIT_POSITION = "pinboard-explicit-position";
 
@@ -195,6 +198,10 @@ export const GlobalStateProvider = ({
   children,
   maybeInlineSelectedPinboardId,
 }: PropsWithChildren<GlobalStateProviderProps>) => {
+  const apolloClient = useApolloClient();
+  const reconnectRefreshTimer = useRef<
+    ReturnType<typeof setTimeout> | undefined
+  >(undefined);
   const [activeTab, setActiveTab] = useState<Tab>(ChatTab);
 
   useEffect(() => {
@@ -388,6 +395,33 @@ export const GlobalStateProvider = ({
   const [allSubscriptionOnSeenItems, setAllSubscriptionOnSeenItems] = useState<
     LastItemSeenByUser[]
   >([]);
+
+  useEffect(() => {
+    const unsubscribe = addSubscriptionReconnectListener(() => {
+      if (reconnectRefreshTimer.current !== undefined) return;
+      setAllSubscriptionItems([]);
+      setAllSubscriptionClaimedItems([]);
+      setAllSubscriptionOnSeenItems([]);
+      reconnectRefreshTimer.current = setTimeout(() => {
+        reconnectRefreshTimer.current = undefined;
+        void apolloClient
+          .refetchQueries({ include: "active" })
+          .catch((error) =>
+            console.warn(
+              "Failed to refresh data after subscription reconnect",
+              error
+            )
+          );
+      }, 500);
+    });
+    return () => {
+      unsubscribe();
+      if (reconnectRefreshTimer.current !== undefined) {
+        clearTimeout(reconnectRefreshTimer.current);
+      }
+    };
+  }, [apolloClient]);
+
   const onSeenItemSubscription = useSubscription(gqlOnSeenItem, {
     onSubscriptionData: ({ subscriptionData }) => {
       const newLastItemSeenByUser: LastItemSeenByUser =

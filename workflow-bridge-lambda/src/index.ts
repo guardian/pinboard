@@ -30,8 +30,12 @@ interface Arguments {
   paths?: string[];
 }
 
+const hmacSecretPromise: Promise<string> = getSecretValue(
+  "workflow/datastore/hmacSecret"
+);
+
 exports.handler = async (event: { arguments?: Arguments }) => {
-  const hmacSecret = await getSecretValue("workflow/datastore/hmacSecret");
+  const hmacSecret = await hmacSecretPromise;
   const hmacClient = createHmacClient(hmacSecret);
 
   if (event.arguments?.composerId) {

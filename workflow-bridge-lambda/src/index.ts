@@ -1,7 +1,8 @@
-import fetch from "node-fetch";
-import { getEnvironmentVariableOrThrow } from "../../shared/environmentVariables";
+import { getSecretValue } from "../../shared/awsIntegration";
 import { MAX_PINBOARDS_TO_DISPLAY } from "../../shared/constants";
+import { getEnvironmentVariableOrThrow } from "../../shared/environmentVariables";
 import type { PinboardData } from "../../shared/graphql/extraTypes";
+import { createHmacClient, type HmacClient } from "../../shared/hmacClient";
 
 const WORKFLOW_DATASTORE_API_URL = `http://${getEnvironmentVariableOrThrow(
   "workflowDnsName"
@@ -29,35 +30,47 @@ interface Arguments {
   paths?: string[];
 }
 
+const hmacSecretPromise: Promise<string> = getSecretValue(
+  "workflow/datastore/hmacSecret"
+);
+
 exports.handler = async (event: { arguments?: Arguments }) => {
+  const hmacSecret = await hmacSecretPromise;
+  const hmacClient = createHmacClient(hmacSecret);
+
   if (event.arguments?.composerId) {
-    return await getPinboardById("content")(event.arguments.composerId);
+    return await getPinboardById(
+      hmacClient,
+      "content"
+    )(event.arguments.composerId);
   }
   if (event.arguments?.ids) {
     // TODO do this in single call using new endpoint added in https://github.com/guardian/workflow/pull/1119
     return await Promise.all(
       event.arguments.ids
         .map(parseFloat) // workflow IDs are Longs
-        .map(getPinboardById("stubs"))
+        .map(getPinboardById(hmacClient, "stubs"))
     );
   }
+
   if (event.arguments?.paths !== undefined) {
-    return await getPinboardsByPaths(event.arguments?.paths);
+    return await getPinboardsByPaths(hmacClient, event.arguments?.paths);
   }
   if (event.arguments?.searchText !== undefined) {
-    return await getAllPinboards(event.arguments?.searchText);
+    return await getAllPinboards(hmacClient, event.arguments?.searchText);
   }
   return [
-    ...(await getAllPinboardIds({ isTrashed: false })),
-    ...(await getAllPinboardIds({ isTrashed: true })),
+    ...(await getAllPinboardIds(hmacClient, { isTrashed: false })),
+    ...(await getAllPinboardIds(hmacClient, { isTrashed: true })),
   ];
 };
 
 const getPinboardById =
-  (apiBase: "content" | "stubs") => async (id: string | number) => {
-    const contentResponse = await fetch(
-      `${WORKFLOW_DATASTORE_API_URL}/${apiBase}/${id}`
-    );
+  (hmacClient: HmacClient, apiBase: "content" | "stubs") =>
+  async (id: string | number) => {
+    const contentResponse = await hmacClient.hmacGet({
+      url: `${WORKFLOW_DATASTORE_API_URL}/${apiBase}/${id}`,
+    });
     if (contentResponse.status === 404) {
       return {
         id,
@@ -86,14 +99,11 @@ const getPinboardById =
     return { ...data.externalData, ...data };
   };
 
-const getPinboardsByPaths = async (paths: string[]) => {
-  const stubsResponse = await fetch(
-    `${WORKFLOW_DATASTORE_API_URL}/stubsByPath?fieldFilter=${fields}`,
-    {
-      method: "POST",
-      body: JSON.stringify(paths),
-    }
-  );
+const getPinboardsByPaths = async (hmacClient: HmacClient, paths: string[]) => {
+  const stubsResponse = await hmacClient.hmacPost({
+    url: `${WORKFLOW_DATASTORE_API_URL}/stubsByPath?fieldFilter=${fields}`,
+    data: paths,
+  });
 
   if (!stubsResponse.ok) {
     throw Error(`${stubsResponse.status} ${await stubsResponse.text()}`);
@@ -104,10 +114,13 @@ const getPinboardsByPaths = async (paths: string[]) => {
   return Object.values(stubsResponseBody.data.content).flat();
 };
 
-const getAllPinboardIds = async ({ isTrashed }: { isTrashed: boolean }) => {
-  const stubsResponse = await fetch(
-    `${WORKFLOW_DATASTORE_API_URL}/stubs?fieldFilter=id&trashed=${isTrashed}`
-  );
+const getAllPinboardIds = async (
+  hmacClient: HmacClient,
+  { isTrashed }: { isTrashed: boolean }
+) => {
+  const stubsResponse = await hmacClient.hmacGet({
+    url: `${WORKFLOW_DATASTORE_API_URL}/stubs?fieldFilter=id&trashed=${isTrashed}`,
+  });
 
   if (!stubsResponse.ok) {
     throw Error(`${stubsResponse.status} ${await stubsResponse.text()}`);
@@ -120,16 +133,16 @@ const getAllPinboardIds = async ({ isTrashed }: { isTrashed: boolean }) => {
     .map((_) => _.id);
 };
 
-const getAllPinboards = async (searchText?: string) => {
+const getAllPinboards = async (hmacClient: HmacClient, searchText?: string) => {
   const searchQueryParamClause = searchText
     ? `&text=${encodeURI(searchText)}`
     : "";
 
-  const stubsResponse = await fetch(
-    `${WORKFLOW_DATASTORE_API_URL}/stubs?fieldFilter=${fields}&limit=${
+  const stubsResponse = await hmacClient.hmacGet({
+    url: `${WORKFLOW_DATASTORE_API_URL}/stubs?fieldFilter=${fields}&limit=${
       MAX_PINBOARDS_TO_DISPLAY + 1
-    }${searchQueryParamClause}`
-  );
+    }${searchQueryParamClause}`,
+  });
 
   if (!stubsResponse.ok) {
     throw Error(`${stubsResponse.status} ${await stubsResponse.text()}`);

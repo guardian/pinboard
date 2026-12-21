@@ -9,7 +9,7 @@ interface PushNotificationPreferencesOpenerProps {
 }
 
 const hostname = window.location.hostname;
-const toolsDomain = hostname.includes(".local.")
+export const toolsDomain = hostname.includes(".local.")
   ? "local.dev-gutools.co.uk"
   : hostname.includes(".code.") || hostname.includes(".test.")
   ? "code.dev-gutools.co.uk"

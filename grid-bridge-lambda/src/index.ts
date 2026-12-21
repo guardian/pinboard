@@ -17,14 +17,23 @@ const mediaApiDomain = `api.media.${gutoolsDomain}`;
 const collectionsDomain = `media-collections.${gutoolsDomain}`;
 const maxImagesInSummary = "4";
 
+const httpsUrl = (href: string) => {
+  const url = new URL(href);
+  if (url.protocol === "http:") {
+    console.warn("http: grid URL passed, changing protocol to https:", { url });
+    url.protocol = "https:";
+  }
+  return url;
+};
+
 export const handler = async (event: {
   arguments?: { apiUrl?: string; gridUrl?: string };
 }) => {
   if (event.arguments?.apiUrl) {
-    return getSearchSummary(new URL(event.arguments.apiUrl));
+    return getSearchSummary(httpsUrl(event.arguments.apiUrl));
   }
   if (event.arguments?.gridUrl) {
-    return buildPayloadFor(new URL(event.arguments.gridUrl));
+    return buildPayloadFor(httpsUrl(event.arguments.gridUrl));
   }
 };
 
@@ -126,7 +135,7 @@ async function breakdownQuery(
 
 async function buildPayloadFor(gridUrl: URL): Promise<PayloadAndType | null> {
   if (gridUrl.pathname === "/search") {
-    const apiUrl = new URL(gridUrl.href);
+    const apiUrl = httpsUrl(gridUrl.href);
     apiUrl.hostname = mediaApiDomain;
     apiUrl.pathname = apiUrl.pathname.replace("/search", "/images");
     apiUrl.searchParams.set("countAll", "true");
@@ -137,7 +146,7 @@ async function buildPayloadFor(gridUrl: URL): Promise<PayloadAndType | null> {
       apiUrl.searchParams.delete("query");
     }
 
-    const embeddableUrl = new URL(gridUrl.href);
+    const embeddableUrl = httpsUrl(gridUrl.href);
     embeddableUrl.searchParams.set("nonFree", "true");
     return {
       type: "grid-search",
@@ -149,7 +158,7 @@ async function buildPayloadFor(gridUrl: URL): Promise<PayloadAndType | null> {
   }
   if (gridUrl.pathname.startsWith("/images/")) {
     const maybeCrop = gridUrl.searchParams.get("crop");
-    const apiUrl = new URL(gridUrl.href);
+    const apiUrl = httpsUrl(gridUrl.href);
     apiUrl.hostname = mediaApiDomain;
     const imageResponse = (await gridFetch(apiUrl.href)) as {
       data: {

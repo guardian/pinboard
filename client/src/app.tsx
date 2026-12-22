@@ -23,7 +23,10 @@ import {
 } from "../gql";
 import { Item, MyUser, User } from "shared/graphql/graphql";
 import { ItemWithParsedPayload } from "./types/ItemWithParsedPayload";
-import { HiddenIFrameForServiceWorker } from "./pushNotificationPreferences";
+import {
+  HiddenIFrameForServiceWorker,
+  toolsDomain,
+} from "./pushNotificationPreferences";
 import { GlobalStateProvider } from "./globalState";
 import { Floaty } from "./floaty";
 import { Panel } from "./panel";
@@ -315,6 +318,7 @@ export const PinBoardApp = ({
     window.addEventListener("message", (event) => {
       if (
         event.source !== window &&
+        event.origin === `https://pinboard.${toolsDomain}` &&
         Object.prototype.hasOwnProperty.call(event.data, "webPushSubscription")
       ) {
         setWebPushSubscriptionForUser({

@@ -28,6 +28,19 @@ export const handler = async (event: {
   }
 };
 
+const logWarningIfUnexpectedPortOrProtocol = (url: URL) => {
+  const portSet = url.port !== "";
+  const wrongProtocol = url.protocol !== "https:";
+
+  if (portSet || wrongProtocol) {
+    console.warn("url with invalid port or protocol set passed", {
+      href: url.href,
+      portSet,
+      wrongProtocol,
+    });
+  }
+};
+
 const gridFetch = async (url: string): Promise<unknown> => {
   const response = await fetch(url, {
     headers: {
@@ -41,9 +54,15 @@ const gridFetch = async (url: string): Promise<unknown> => {
 };
 
 const getSearchSummary = async (url: URL): Promise<GridSearchSummary> => {
-  if (url.hostname !== mediaApiDomain || url.pathname !== "/images") {
+  logWarningIfUnexpectedPortOrProtocol(url);
+  if (
+    url.port !== "" ||
+    url.hostname !== mediaApiDomain ||
+    url.pathname !== "/images"
+  ) {
     throw new Error("Invalid Grid search API URL");
   }
+  url.protocol = "https:";
   url.searchParams.set("length", maxImagesInSummary);
 
   // Run api calls in parallel
@@ -125,6 +144,12 @@ async function breakdownQuery(
 }
 
 async function buildPayloadFor(gridUrl: URL): Promise<PayloadAndType | null> {
+  logWarningIfUnexpectedPortOrProtocol(gridUrl);
+  if (gridUrl.port !== "") {
+    throw new Error("Invalid Grid URL");
+  }
+  gridUrl.protocol = "https:";
+
   if (gridUrl.pathname === "/search") {
     const apiUrl = new URL(gridUrl.href);
     apiUrl.hostname = mediaApiDomain;
